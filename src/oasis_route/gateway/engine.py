@@ -803,11 +803,15 @@ class Engine:
             reasons[key] = reasons.get(key, 0) + 1
         meta = {**st.meta(), "rejections": reasons}
         if any(r.reason == "model_not_found_in_authorized_connections" for r in rejected):
+            hint = ""
+            if plan and plan.suggestions:
+                hint = ". Did you mean " + ", ".join(f"'{m}'" for m in plan.suggestions) + "?"
+                meta["suggestions"] = list(plan.suggestions)
             return GatewayError(
                 404,
                 "model_not_found",
                 f"model '{st.parsed.options.requested_model}' is not available through this "
-                "project's connections",
+                f"project's connections{hint}",
                 type_="invalid_request_error",
                 meta=meta,
                 param="model",
