@@ -6,6 +6,7 @@ Authenticate with an Oasis Key: ``Authorization: Bearer $OASIS_API_KEY`` (or ``x
 
 from __future__ import annotations
 
+import difflib
 import json
 import time
 from typing import Any
@@ -282,6 +283,37 @@ async def list_models(
     p: Principal = Depends(require_scope(ApiKeyScope.INFERENCE)), ctx: AppContext = Depends(get_ctx)
 ) -> dict[str, Any]:
     """Models reachable through this project's active connections, plus the ``auto`` router model."""
+    return {"object": "list", "data": await _project_models(p, ctx)}
+
+
+@router.get("/models/{model_id:path}", response_model=None)
+async def retrieve_model(
+    model_id: str,
+    request: Request,
+    p: Principal = Depends(require_scope(ApiKeyScope.INFERENCE)),
+    ctx: AppContext = Depends(get_ctx),
+) -> JSONResponse:
+    """One entry of ``GET /v1/models`` (OpenAI ``models.retrieve``), or a 404 naming close matches."""
+    data = await _project_models(p, ctx)
+    for entry in data:
+        if entry["id"] == model_id:
+            return JSONResponse(content=entry)
+    ids = [e["id"] for e in data]
+    # A bare upstream name ("llama-3.3-70b") is accepted when exactly one provider serves it.
+    bare = [e for e in data if e["id"].split("/", 1)[-1] == model_id and e["owned_by"] != "oasis-route"]
+    if len(bare) == 1:
+        return JSONResponse(content=bare[0])
+    close = difflib.get_close_matches(model_id, ids, n=3, cutoff=0.6)
+    if len(bare) > 1:
+        close = [e["id"] for e in bare]
+    message = f"The model '{model_id}' is not available through this project's connections."
+    if close:
+        message += " Did you mean " + ", ".join(f"'{c}'" for c in close) + "?"
+    err = GatewayError(404, "model_not_found", message, type_="invalid_request_error")
+    return _error_response(err, request.state.request_id)
+
+
+async def _project_models(p: Principal, ctx: AppContext) -> list[dict[str, Any]]:
     async with ctx.db.session() as s:
         conns = (
             (
@@ -351,4 +383,4 @@ async def list_models(
                 },
             }
         )
-    return {"object": "list", "data": data}
+    return data

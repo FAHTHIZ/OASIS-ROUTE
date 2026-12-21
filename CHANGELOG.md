@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- `GET /v1/models/{model}` (OpenAI `models.retrieve`), which some SDKs and coding tools call to check a model before using it. A bare upstream name resolves when one provider serves it; a 404 names the closest model ids.
+
 ### Fixed
 - Ollama models now show their real tool and vision support. Ollama's OpenAI-compatible model list says nothing about tools, so every local model stayed "tools unknown" and agent clients (OASIS, Claude Code) could not be routed to them with `model=auto`. Model sync now reads each model's `capabilities` from Ollama's `/api/show`; embedding-only models are marked as not chat models.
 - A "Background maintenance is failing" or "stopped" notice now resolves itself once every job is healthy again: it is marked read with a "Recovered at …" note instead of staying in Notices as if the problem continued.

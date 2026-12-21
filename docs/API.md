@@ -157,6 +157,10 @@ Returns `{"input_tokens": N}` for a Messages request, using the same estimate th
 
 Lists models reachable through the project's active connections, plus `auto` and the `auto/<task>` aliases, in OpenAI list format. Each model's `oasis_route` object carries `quality_general` and `quality_source` when quality evidence exists, otherwise `quality_prior`: the heuristic ordering hint described in [Routing](ROUTING_AND_QUOTAS.md#unrated-models-and-name-based-priors).
 
+### `GET /v1/models/{model}`
+
+Returns one entry of the list above (OpenAI `models.retrieve`), for example `GET /v1/models/groq/llama-3.3-70b-versatile` or `GET /v1/models/auto`. A bare upstream name such as `llama-3.3-70b-versatile` is accepted when exactly one connected provider serves it. Otherwise the 404 (`model_not_found`) names the matching or closest model ids.
+
 ## Status and automation
 
 | Method | Path | Purpose |
