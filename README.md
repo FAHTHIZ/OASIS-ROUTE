@@ -402,7 +402,7 @@ Use the interface that matches your client. OASIS Route exposes these inference 
 
 | API surface | Endpoints | Notes |
 |---|---|---|
-| **OpenAI Chat Completions** | <code>POST /v1/chat/completions</code>, <code>GET /v1/models</code> | OpenAI-compatible requests, streaming, and idempotency |
+| **OpenAI Chat Completions** | <code>POST /v1/chat/completions</code>, <code>GET /v1/models</code>, <code>GET /v1/models/{model}</code> | OpenAI-compatible requests, streaming, and idempotency |
 | **OpenAI Responses** | <code>POST /v1/responses</code> | Streaming and function calls; currently stateless |
 | **Anthropic Messages** | <code>POST /v1/messages</code> | Messages API, streaming, and tool use |
 

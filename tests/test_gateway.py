@@ -181,6 +181,22 @@ async def test_models_endpoint(client: httpx.AsyncClient) -> None:
     assert "mock/mock-large" in ids and "mock_alt/mock-medium" in ids
 
 
+async def test_retrieve_model(client: httpx.AsyncClient) -> None:
+    g = await gateway_setup(client)
+    r = await client.get("/v1/models/mock/mock-large", headers=auth(g["key"]))
+    assert r.status_code == 200 and r.json()["id"] == "mock/mock-large"
+    assert (await client.get("/v1/models/auto", headers=auth(g["key"]))).json()["id"] == "auto"
+    # A bare upstream name served by several providers is ambiguous: the 404 lists them.
+    r = await client.get("/v1/models/mock-large", headers=auth(g["key"]))
+    assert r.status_code == 404
+    assert "'mock/mock-large', 'mock_alt/mock-large'" in r.json()["error"]["message"]
+    r = await client.get("/v1/models/mock/mock-lage", headers=auth(g["key"]))
+    assert r.status_code == 404
+    err = r.json()["error"]
+    assert err["code"] == "model_not_found" and "mock/mock-large" in err["message"]
+    assert (await client.get("/v1/models/auto")).status_code == 401
+
+
 async def test_auth_and_scopes(client: httpx.AsyncClient) -> None:
     g = await gateway_setup(client)
     r = await client.post("/v1/chat/completions", json={"model": "auto", "messages": []})
