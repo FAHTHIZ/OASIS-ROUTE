@@ -245,3 +245,14 @@ async def test_kill_switch(client: httpx.AsyncClient) -> None:
     assert r.status_code == 200, r.text
     r = await chat(client, g["key"])
     assert r.status_code == 503 and r.json()["error"]["code"] == "project_disabled"
+
+
+async def test_unknown_model_suggests_close_matches(client: httpx.AsyncClient) -> None:
+    g = await gateway_setup(client)
+    r = await chat(client, g["key"], model="mock/mock-lareg")
+    assert r.status_code == 404
+    body = r.json()
+    assert "Did you mean 'mock/mock-large'" in body["error"]["message"]
+    assert "mock/mock-large" in body["oasis_route"]["suggestions"]
+    r = await chat(client, g["key"], model="totally-unrelated-name")
+    assert r.status_code == 404 and "Did you mean" not in r.json()["error"]["message"]

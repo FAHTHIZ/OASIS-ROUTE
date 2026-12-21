@@ -17,6 +17,7 @@ themselves they are ordered by a labelled name-based prior (``routing.priors``) 
 
 from __future__ import annotations
 
+import difflib
 import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -105,6 +106,20 @@ class Rejection:
         return asdict(self)
 
 
+def _closest_models(requested: str, models: list[Model]) -> list[str]:
+    """Up to three connected ``provider/model`` ids that look like ``requested`` (typos, missing prefix)."""
+    ids = sorted({f"{m.provider_id}/{m.upstream_id}" for m in models})
+    want = requested.strip().lower()
+    by_lower = {i.lower(): i for i in ids}
+    close = difflib.get_close_matches(want, list(by_lower), n=3, cutoff=0.6)
+    # Also compare against the bare upstream id, so "llama-3.3-70b" finds "groq/llama-3.3-70b-versatile".
+    bare = {i.split("/", 1)[1].lower(): i for i in ids}
+    for b in difflib.get_close_matches(want.split("/")[-1], list(bare), n=3, cutoff=0.6):
+        if bare[b].lower() not in close:
+            close.append(bare[b].lower())
+    return [by_lower[c] for c in close[:3]]
+
+
 @dataclass
 class RoutePlan:
     options: RouteOptions
@@ -116,6 +131,8 @@ class RoutePlan:
     spend_mode: str = "free_only"
     # bounded_autonomy: paid routes that passed every other gate and need explicit approval.
     approval_candidates: list[Candidate] = field(default_factory=list)
+    # When the requested model is unknown: the closest connected model ids, for the 404 message.
+    suggestions: list[str] = field(default_factory=list)
 
     def is_downgrade(self, c: Candidate) -> bool:
         if self.best_quality is None:
@@ -338,6 +355,9 @@ async def build_plan(
         rejected.append(
             Rejection(pinned_provider or "*", name, None, "model_not_found_in_authorized_connections")
         )
+        suggestions = _closest_models(opts.requested_model or name, models)
+    else:
+        suggestions = []
 
     spend = SPEND_FREE_ONLY if opts.free_only else spend_mode(project)
     free_only = spend == SPEND_FREE_ONLY
@@ -479,6 +499,7 @@ async def build_plan(
         )
     pending.sort(key=lambda c: (_cost_key(c), rank_key(c, opts.mode, opts)))
     plan.approval_candidates = pending[:3]
+    plan.suggestions = suggestions
     final: list[Candidate] = []
     for cand in survivors:
         if not opts.allow_downgrade and plan.is_downgrade(cand):
