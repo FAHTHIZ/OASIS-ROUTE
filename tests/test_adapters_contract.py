@@ -476,6 +476,44 @@ def test_anthropic_request_translation() -> None:
     assert body["stop_sequences"] == ["END"]
 
 
+def test_anthropic_tool_result_content_parts_become_blocks() -> None:
+    body = to_anthropic(
+        req(
+            messages=[
+                {"role": "user", "content": "go"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{"id": "t1", "type": "function", "function": {"name": "f"}}],
+                },
+                {"role": "tool", "tool_call_id": "t1", "content": [{"type": "text", "text": "42"}]},
+                {"role": "tool", "tool_call_id": "t2", "content": None},
+            ]
+        ),
+        256,
+    )
+    results = body["messages"][2]["content"]
+    assert results[0]["tool_use_id"] == "t1"
+    assert results[0]["content"] == [{"type": "text", "text": "42"}]
+    assert results[1]["content"] == ""
+
+
+async def test_anthropic_stream_counts_cache_writes_as_input() -> None:
+    sse = _anthropic_sse().replace(
+        b'"usage": {"input_tokens": 4, "output_tokens": 1}',
+        b'"usage": {"input_tokens": 4, "cache_read_input_tokens": 10, '
+        b'"cache_creation_input_tokens": 20, "output_tokens": 1}',
+    )
+    handle = await AnthropicAdapter().stream(
+        conn(lambda r: httpx.Response(200, content=sse), provider="anthropic"), req(stream=True)
+    )
+    usage = None
+    async for ch in handle.chunks:
+        usage = ch.usage or usage
+    assert usage is not None
+    assert (usage.input_tokens, usage.output_tokens) == (34, 3)
+
+
 def test_anthropic_response_translation_tool_use() -> None:
     out = from_anthropic(
         {

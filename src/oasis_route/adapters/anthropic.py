@@ -86,6 +86,27 @@ def _content_blocks(content: Any) -> list[dict[str, Any]]:
     return blocks
 
 
+_INPUT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _input_tokens(usage: dict[str, Any]) -> int:
+    """Total prompt tokens: Anthropic reports cache reads and cache writes apart from input_tokens."""
+    return sum(int(usage.get(k) or 0) for k in _INPUT_KEYS)
+
+
+def _tool_result_content(content: Any) -> str | list[dict[str, Any]]:
+    """OpenAI tool output (a string or content parts) as tool_result content."""
+    if isinstance(content, str):
+        return content
+    if content is None:
+        return ""
+    if isinstance(content, list) and all(isinstance(p, dict) for p in content):
+        blocks = _content_blocks(content)
+        if blocks:
+            return blocks
+    return json.dumps(content)
+
+
 def to_anthropic(req: ChatRequest, default_max: int) -> dict[str, Any]:
     system_parts: list[str] = []
     messages: list[dict[str, Any]] = []
@@ -120,14 +141,13 @@ def to_anthropic(req: ChatRequest, default_max: int) -> dict[str, Any]:
                 blocks.append({"type": "tool_use", "id": tc.get("id"), "name": fn.get("name"), "input": args})
             push("assistant", blocks)
         elif role == "tool":
-            c = m.get("content")
             push(
                 "user",
                 [
                     {
                         "type": "tool_result",
                         "tool_use_id": m.get("tool_call_id"),
-                        "content": c if isinstance(c, str) else json.dumps(c),
+                        "content": _tool_result_content(m.get("content")),
                     }
                 ],
             )
@@ -202,8 +222,7 @@ def from_anthropic(payload: dict[str, Any]) -> dict[str, Any]:
     }
     if not isinstance(usage, dict) or "input_tokens" not in usage:
         return result
-    inp, out = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
-    inp += int(usage.get("cache_read_input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
+    inp, out = _input_tokens(usage), int(usage.get("output_tokens") or 0)
     result["usage"] = {"prompt_tokens": inp, "completion_tokens": out, "total_tokens": inp + out}
     return result
 
@@ -453,7 +472,7 @@ class AnthropicAdapter:
                         msg = ev.get("message") or {}
                         model = msg.get("model") or model
                         u = msg.get("usage") or {}
-                        inp = int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
+                        inp = _input_tokens(u)
                         out = int(u.get("output_tokens") or 0)
                         yield StreamChunk(chunk({"role": "assistant", "content": ""}, model=model))
                     elif kind == "content_block_start":
@@ -494,6 +513,9 @@ class AnthropicAdapter:
                     elif kind == "message_delta":
                         u = ev.get("usage") or {}
                         out = int(u.get("output_tokens") or out)
+                        # Newer API versions repeat the (cumulative) input counts here.
+                        if any(k in u for k in _INPUT_KEYS):
+                            inp = max(inp, _input_tokens(u))
                         stop = (ev.get("delta") or {}).get("stop_reason")
                         if stop:
                             yield StreamChunk(chunk({}, _STOP.get(stop, "stop"), model=model))
