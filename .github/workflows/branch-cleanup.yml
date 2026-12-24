@@ -1,0 +1,88 @@
+name: Consolidate repository branches
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/branch-cleanup.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  branch-cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      ARCHIVE_BRANCHES: ""
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Preserve selected WIP heads and delete every non-main branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
+          git remote set-url origin "$remote"
+          git config user.name "FAHTHIZ"
+          git config user.email "252817169+FAHTHIZ@users.noreply.github.com"
+
+          archived=0
+          deleted=0
+          IFS=',' read -r -a archive_list <<< "$ARCHIVE_BRANCHES"
+
+          while IFS=$'\t' read -r sha ref; do
+            [[ "$ref" == "refs/heads/main" ]] && continue
+            branch="${ref#refs/heads/}"
+
+            preserve=false
+            for candidate in "${archive_list[@]}"; do
+              [[ "$branch" == "$candidate" ]] && preserve=true
+            done
+
+            if [[ "$preserve" == true ]]; then
+              tag="archive/branch-cleanup-2026-12-24/${branch//\//--}"
+              existing=$(git ls-remote "$remote" "refs/tags/$tag" | awk '{print $1}')
+              if [[ -n "$existing" ]]; then
+                if [[ "$existing" != "$sha" ]]; then
+                  echo "Refusing to overwrite archive tag $tag ($existing != $sha)." >&2
+                  exit 1
+                fi
+              else
+                git fetch --no-tags origin "$ref"
+                git tag "$tag" "$sha"
+                git push origin "refs/tags/$tag"
+              fi
+              archived=$((archived + 1))
+            fi
+
+            # Lease protects a branch that an agent may have updated since enumeration.
+            git push "--force-with-lease=$ref:$sha" origin ":$ref"
+            deleted=$((deleted + 1))
+          done < <(git ls-remote --heads "$remote")
+
+          remaining=$(git ls-remote --heads "$remote" | awk '$2 != "refs/heads/main"')
+          if [[ -n "$remaining" ]]; then
+            echo "Branches remain after cleanup:" >&2
+            echo "$remaining" >&2
+            exit 1
+          fi
+
+          main_sha=$(git ls-remote "$remote" refs/heads/main | awk '{print $1}')
+          if [[ -z "$main_sha" ]]; then
+            echo "ERROR: main disappeared; refusing to report success." >&2
+            exit 1
+          fi
+
+          {
+            echo "### Branch consolidation"
+            echo "- Non-main branches deleted: $deleted"
+            echo "- WIP branch heads preserved as archive tags: $archived"
+            echo "- Remaining branches: main only"
+          } >> "$GITHUB_STEP_SUMMARY"
