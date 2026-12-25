@@ -12,7 +12,7 @@
 #    still serve a request, the earlier usage is still there, and the background worker is running.
 set -euo pipefail
 
-PREV_REF="${1:-${OASIS_UPGRADE_FROM:-a775cea8655c}}"   # a775cea8655c = last 0.1.0 commit on main
+PREV_REF="${1:-${OASIS_UPGRADE_FROM:-facb024058c6f1f6dcf0eea38efe62ae0398f2ec}}"   # parent of the 0.2.0 release; still on main and version 0.1.0
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 STATE="$WORK/state"
